@@ -30,16 +30,12 @@ on:
       timeout-minutes:
         type: number
         default: 25
-      tailscale:
-        description: Join the Tailscale tailnet via workload identity federation before SSH (requires TS_OAUTH_CLIENT_ID and TS_AUDIENCE secrets)
-        type: boolean
-        default: false
       tailscale-tags:
         description: Comma-separated Tailscale tags for the ephemeral CI node (must exist in the tailnet)
         type: string
         default: tag:ci
       tailscale-ping:
-        description: Optional comma-separated peers to ping after joining (defaults to VPS_HOST when tailscale is true)
+        description: Optional comma-separated peers to ping after joining (defaults to vars.VPS_HOST)
         type: string
         default: ''
       auto-rollback:
@@ -51,28 +47,8 @@ on:
         type: string
         default: ''
     secrets:
-      VPS_HOST:
-        required: false
-      VPS_USER:
-        required: false
-      VPS_SSH_KEY:
-        required: false
-      VPS_PORT:
-        required: false
-      VPS_KNOWN_HOSTS:
-        required: false
-      GHCR_PULL_USER:
-        required: false
-      GHCR_PULL_TOKEN:
-        required: false
       BUILD_ARGS:
         description: Additional Docker build arguments supplied by the caller
-        required: false
-      TS_OAUTH_CLIENT_ID:
-        description: Tailscale federated identity client ID (workload identity federation; not the OAuth client secret path)
-        required: false
-      TS_AUDIENCE:
-        description: Tailscale federated identity audience for GitHub workload identity
         required: false
     outputs:
       target-sha:
@@ -137,7 +113,7 @@ jobs:
             fi
           fi
       - id: plan
-        uses: nocoo/base-ci/.github/actions/docker-manifest@a613758b5ee8533dfdf0289e6cade788dbf8e2dc
+        uses: nocoo/base-ci/.github/actions/docker-manifest@3bf578a6bc4826a0a32090ae4be20d0536cb587e
         with:
           images: ${{ inputs.images }}
           source-sha: ${{ github.sha }}
@@ -242,23 +218,14 @@ jobs:
           filter: blob:none
       - name: "D1: Preflight — Validate deployment credentials"
         env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          GHCR_PULL_USER: ${{ secrets.GHCR_PULL_USER }}
-          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
-          TAILSCALE: ${{ inputs.tailscale }}
-          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          VPS_USER: ${{ vars.VPS_USER }}
+          TS_OAUTH_CLIENT_ID: ${{ vars.TS_OAUTH_CLIENT_ID }}
+          TS_AUDIENCE: ${{ vars.TS_AUDIENCE }}
         run: |
-          for name in VPS_HOST VPS_USER VPS_SSH_KEY GHCR_PULL_USER GHCR_PULL_TOKEN; do
-            test -n "${!name}" || { echo "::error::Missing deployment credential: $name"; exit 1; }
+          for name in VPS_HOST VPS_USER TS_OAUTH_CLIENT_ID TS_AUDIENCE; do
+            test -n "${!name}" || { echo "::error::Missing deployment environment variable: $name"; exit 1; }
           done
-          if [ "$TAILSCALE" = "true" ]; then
-            for name in TS_OAUTH_CLIENT_ID TS_AUDIENCE; do
-              test -n "${!name}" || { echo "::error::Missing Tailscale federation secret: $name (see deploy-docker tailscale inputs)"; exit 1; }
-            done
-          fi
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         if: inputs.rollback-sha == ''
         with:
@@ -267,54 +234,48 @@ jobs:
           merge-multiple: true
       - id: manifest
         if: inputs.rollback-sha == ''
-        uses: nocoo/base-ci/.github/actions/docker-manifest@a613758b5ee8533dfdf0289e6cade788dbf8e2dc
+        uses: nocoo/base-ci/.github/actions/docker-manifest@3bf578a6bc4826a0a32090ae4be20d0536cb587e
         with:
           images: ${{ inputs.images }}
           source-sha: ${{ needs.d1-preflight.outputs.sha }}
           directory: base-ci-digests
       - name: Connect Tailscale
-        if: inputs.tailscale
         uses: tailscale/github-action@99a8333667fff04fdd6cffb46dfd409f8329a7bf # v4
         with:
-          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
-          audience: ${{ secrets.TS_AUDIENCE }}
+          oauth-client-id: ${{ vars.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ vars.TS_AUDIENCE }}
           tags: ${{ inputs.tailscale-tags }}
-          ping: ${{ inputs.tailscale-ping != '' && inputs.tailscale-ping || secrets.VPS_HOST }}
+          ping: ${{ inputs.tailscale-ping != '' && inputs.tailscale-ping || vars.VPS_HOST }}
       - name: Wait for SSH reachability
         env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
+          VPS_HOST: ${{ vars.VPS_HOST }}
         run: |
           for attempt in 1 2 3 4 5 6; do
-            if nc -z -w 5 "$VPS_HOST" "$VPS_PORT" 2>/dev/null; then exit 0; fi
+            if nc -z -w 5 "$VPS_HOST" 22 2>/dev/null; then exit 0; fi
             if [ "$attempt" != 6 ]; then sleep 5; fi
           done
-          echo '::error::SSH host is unreachable'
+          echo '::error::SSH host is unreachable on Tailscale SSH port 22'
           exit 1
       - name: Deploy verified images
-        uses: nocoo/base-ci/.github/actions/ssh-deploy@a613758b5ee8533dfdf0289e6cade788dbf8e2dc
+        uses: nocoo/base-ci/.github/actions/ssh-deploy@3bf578a6bc4826a0a32090ae4be20d0536cb587e
         env:
           IMAGE_SHA: ${{ needs.d1-preflight.outputs.sha }}
           RELEASE_IMAGES: ${{ steps.manifest.outputs.release-images }}
           DEPLOY_DIRECTORY: ${{ inputs.deploy-directory }}
-          GHCR_PULL_USER: ${{ secrets.GHCR_PULL_USER }}
-          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
           REMOTE_VERIFY_COMMAND: ${{ inputs.remote-verify-command }}
           AUTO_ROLLBACK: ${{ inputs.auto-rollback }}
           ROLLBACK_SHA: ${{ inputs.rollback-sha }}
         with:
-          host: ${{ secrets.VPS_HOST }}
-          user: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT || '22' }}
-          known-hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
-          envs: IMAGE_SHA RELEASE_IMAGES DEPLOY_DIRECTORY GHCR_PULL_USER GHCR_PULL_TOKEN REMOTE_VERIFY_COMMAND AUTO_ROLLBACK ROLLBACK_SHA
+          tailscale-ssh: 'true'
+          host: ${{ vars.VPS_HOST }}
+          user: ${{ vars.VPS_USER }}
+          envs: IMAGE_SHA RELEASE_IMAGES DEPLOY_DIRECTORY REMOTE_VERIFY_COMMAND AUTO_ROLLBACK ROLLBACK_SHA
           script: |
             set -euo pipefail
             umask 077
             cd -- "$DEPLOY_DIRECTORY"
             command -v python3 >/dev/null
-            printf '%s' "$GHCR_PULL_TOKEN" | docker login ghcr.io -u "$GHCR_PULL_USER" --password-stdin
+            docker logout ghcr.io >/dev/null 2>&1 || true
             mkdir -p .base-ci-releases
 
             apply_manifest() {
@@ -405,20 +366,16 @@ jobs:
         run: bash -euo pipefail -c "$VERIFY_COMMAND"
       - name: "D5: Auto-Rollback — Restore previous Docker release"
         if: ${{ failure() && inputs.auto-rollback && inputs.rollback-sha == '' && steps.d5-verify.outcome == 'failure' }}
-        uses: nocoo/base-ci/.github/actions/ssh-deploy@a613758b5ee8533dfdf0289e6cade788dbf8e2dc
+        uses: nocoo/base-ci/.github/actions/ssh-deploy@3bf578a6bc4826a0a32090ae4be20d0536cb587e
         env:
           IMAGE_SHA: ${{ needs.d1-preflight.outputs.sha }}
           DEPLOY_DIRECTORY: ${{ inputs.deploy-directory }}
-          GHCR_PULL_USER: ${{ secrets.GHCR_PULL_USER }}
-          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
           REMOTE_VERIFY_COMMAND: ${{ inputs.remote-verify-command }}
         with:
-          host: ${{ secrets.VPS_HOST }}
-          user: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          port: ${{ secrets.VPS_PORT || '22' }}
-          known-hosts: ${{ secrets.VPS_KNOWN_HOSTS }}
-          envs: IMAGE_SHA DEPLOY_DIRECTORY GHCR_PULL_USER GHCR_PULL_TOKEN REMOTE_VERIFY_COMMAND
+          tailscale-ssh: 'true'
+          host: ${{ vars.VPS_HOST }}
+          user: ${{ vars.VPS_USER }}
+          envs: IMAGE_SHA DEPLOY_DIRECTORY REMOTE_VERIFY_COMMAND
           script: |
             set -euo pipefail
             umask 077

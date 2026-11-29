@@ -250,7 +250,7 @@ Prefer `artifact-name` (and optional `artifact-path` / `artifact-unpack-command`
 
 ## Docker releases (`deploy-docker.yml`)
 
-`docker-manifest` normalizes each entry in `images` with `cacheScope` (`<repo>-<service>` by default or explicit `cache-scope`), matching CI `P1`'s `type=gha,scope=...` BuildKit cache. Set `deploy-over-ssh: false` for GHCR push-only repositories (`D1` -> `D2` + registry `D5`); keep the default `deploy-over-ssh: true` with `deploy-directory`, `remote-verify-command`, and `verify-command` (plus optional `tailscale: true`) for SSH Compose `@sha256` deployments.
+`docker-manifest` normalizes each entry in `images` with `cacheScope` (`<repo>-<service>` by default or explicit `cache-scope`), matching CI `P1`'s `type=gha,scope=...` BuildKit cache. Set `deploy-over-ssh: false` for GHCR push-only repositories (`D1` -> `D2` + registry `D5`); keep the default `deploy-over-ssh: true` with `deploy-directory`, `remote-verify-command`, and `verify-command` for zero-secret Tailscale WIF + Tailscale SSH Compose `@sha256` deployments (reading `VPS_HOST`, `VPS_USER`, `TS_OAUTH_CLIENT_ID`, `TS_AUDIENCE`, and optional `DEPLOY_*` from the deployment environment variables, with public GHCR image pulls).
 
 ## GitHub Pages releases (`deploy-pages.yml`)
 

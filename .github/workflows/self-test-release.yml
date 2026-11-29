@@ -92,8 +92,13 @@ jobs:
               assert job_id in dwf['jobs'], job_id
           docker_text = pathlib.Path('.github/workflows/deploy-docker.yml').read_text()
           assert 'cacheScope' in docker_text
-          for var_name in ('DEPLOY_PHASE', 'DEPLOY_URL', 'DEPLOY_ORIGIN_MARKER'):
-              assert f'{var_name}: {expr("vars." + var_name)}' in docker_text
+          assert "tailscale-ssh: 'true'" in docker_text
+          dsecrets = don['workflow_call']['secrets']
+          assert list(dsecrets.keys()) == ['BUILD_ARGS']
+          for forbidden in ('VPS_SSH_KEY', 'VPS_KNOWN_HOSTS', 'GHCR_PULL_TOKEN', 'secrets.VPS_HOST', 'secrets.TS_OAUTH_CLIENT_ID'):
+              assert forbidden not in docker_text, forbidden
+          for var_name in ('VPS_HOST', 'VPS_USER', 'TS_OAUTH_CLIENT_ID', 'TS_AUDIENCE', 'DEPLOY_PHASE', 'DEPLOY_URL', 'DEPLOY_ORIGIN_MARKER'):
+              assert f'{var_name}: {expr("vars." + var_name)}' in docker_text, var_name
 
           # deploy-pages.yml
           pwf = load('.github/workflows/deploy-pages.yml')

@@ -128,7 +128,7 @@ jobs:
 
       - name: Setup JS and dependencies
         if: inputs.runtime != 'none'
-        uses: nocoo/base-ci/.github/actions/setup-js@a613758b5ee8533dfdf0289e6cade788dbf8e2dc
+        uses: nocoo/base-ci/.github/actions/setup-js@3bf578a6bc4826a0a32090ae4be20d0536cb587e
         with:
           package-manager: ${{ inputs.runtime }}
           runtime-version: ${{ inputs.runtime-version }}
@@ -144,7 +144,7 @@ jobs:
           node-version: ${{ inputs.node-version }}
 
       - name: Configure test environment
-        uses: nocoo/base-ci/.github/actions/configure-env@a613758b5ee8533dfdf0289e6cade788dbf8e2dc
+        uses: nocoo/base-ci/.github/actions/configure-env@3bf578a6bc4826a0a32090ae4be20d0536cb587e
         with:
           env-json: ${{ inputs.env-json }}
           secret-env-json: ${{ secrets.test-env-json }}

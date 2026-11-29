@@ -13,8 +13,13 @@ inputs:
     required: false
     default: "22"
   key:
-    description: SSH 私钥（PEM 格式，整段，包含 BEGIN/END 行）
-    required: true
+    description: SSH 私钥（PEM 格式，整段，包含 BEGIN/END 行）；tailscale-ssh 为 true 时无需提供
+    required: false
+    default: ""
+  tailscale-ssh:
+    description: 使用 Tailscale SSH（端口 22，免私钥与 known_hosts；host 须为 Tailscale CGNAT IP 或 *.ts.net）
+    required: false
+    default: "false"
   envs:
     description: |
       要从 runner 环境带到远端的环境变量名，空格分隔。
@@ -44,8 +49,20 @@ runs:
         DEPLOY_HOST: ${{ inputs.host }}
         DEPLOY_PORT: ${{ inputs.port }}
         KNOWN_HOSTS: ${{ inputs.known-hosts }}
+        TAILSCALE_SSH: ${{ inputs.tailscale-ssh }}
       run: |
         set -euo pipefail
+        if [ "$TAILSCALE_SSH" = "true" ]; then
+          if [[ ! "$DEPLOY_HOST" =~ ^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}$ ]] && [[ ! "$DEPLOY_HOST" =~ \.ts\.net\.?$ ]]; then
+            echo "::error::tailscale-ssh requires host to be a Tailscale CGNAT IP (100.64.0.0/10) or *.ts.net name (got: ${DEPLOY_HOST})"
+            exit 1
+          fi
+          exit 0
+        fi
+        if [ -z "${DEPLOY_KEY// /}" ]; then
+          echo "::error::key is required when tailscale-ssh is false"
+          exit 1
+        fi
         workdir="${RUNNER_TEMP:-/tmp}"
         mkdir -p "$workdir"
 
@@ -89,11 +106,9 @@ runs:
         DEPLOY_PORT: ${{ inputs.port }}
         DEPLOY_ENVS: ${{ inputs.envs }}
         DEPLOY_SCRIPT: ${{ inputs.script }}
+        TAILSCALE_SSH: ${{ inputs.tailscale-ssh }}
       run: |
         set -euo pipefail
-        : "${DEPLOY_KEY_FILE:?deploy key file path is missing — the Setup SSH step did not run}"
-        : "${DEPLOY_KH_FILE:?deploy known hosts file path is missing — the Setup SSH step did not run}"
-
         # 把 envs: 列出的变量序列化成 `export KEY=bash_quoted_value` 行，
         # 然后把它们和用户脚本拼在一起整体送进远端 `bash -s` 的 stdin。
         # 远端用户的登录 shell（可能是 dash/sh/zsh）只看到固定的 `bash -s` 命令，
@@ -113,19 +128,38 @@ runs:
 
         REMOTE_PAYLOAD="${EXPORTS}${DEPLOY_SCRIPT}"
 
-        ssh \
-          -i "$DEPLOY_KEY_FILE" \
-          -p "$DEPLOY_PORT" \
-          -o BatchMode=yes \
-          -o StrictHostKeyChecking=yes \
-          -o UserKnownHostsFile="$DEPLOY_KH_FILE" \
-          -o GlobalKnownHostsFile=/dev/null \
-          -o UpdateHostKeys=no \
-          -o ConnectTimeout=30 \
-          -o ServerAliveInterval=30 \
-          -o ServerAliveCountMax=10 \
-          "${DEPLOY_USER}@${DEPLOY_HOST}" \
-          'bash -s' <<< "$REMOTE_PAYLOAD"
+        if [ "$TAILSCALE_SSH" = "true" ]; then
+          ssh \
+            -p 22 \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=no \
+            -o UserKnownHostsFile=/dev/null \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o IdentityFile=/dev/null \
+            -o IdentitiesOnly=yes \
+            -o ConnectTimeout=30 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=10 \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            'bash -s' <<< "$REMOTE_PAYLOAD"
+        else
+          : "${DEPLOY_KEY_FILE:?deploy key file path is missing — the Setup SSH step did not run}"
+          : "${DEPLOY_KH_FILE:?deploy known hosts file path is missing — the Setup SSH step did not run}"
+
+          ssh \
+            -i "$DEPLOY_KEY_FILE" \
+            -p "$DEPLOY_PORT" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$DEPLOY_KH_FILE" \
+            -o GlobalKnownHostsFile=/dev/null \
+            -o UpdateHostKeys=no \
+            -o ConnectTimeout=30 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=10 \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" \
+            'bash -s' <<< "$REMOTE_PAYLOAD"
+        fi
 
     - name: Cleanup SSH key and known hosts
       if: always()

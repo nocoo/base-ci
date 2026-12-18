@@ -702,3 +702,39 @@ test('self-test-quality.yml exercises all 5 thin actions under canonical slot na
   }
   assert.deepEqual(data.jobs['test-thin-z1-gate'].needs, ['test-thin-setup-playwright']);
 });
+
+test('bun-check, bun-lint-fmt, and bun-test actions satisfy Node-free thin Bun 1.5 contracts', () => {
+  const check = loadYaml('.github/actions/bun-check/action.yml');
+  assert.equal(check.data.runs.using, 'composite');
+  assert.equal(check.data.inputs['bun-version'].default, '1.5.0');
+  assert.doesNotMatch(check.raw, /actions\/setup-node/);
+  assert.match(check.raw, /oven-sh\/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6/);
+  assert.match(check.raw, /bun check --no-script/);
+  assert.match(check.raw, /Symlink escapes repo root/);
+
+  const lintFmt = loadYaml('.github/actions/bun-lint-fmt/action.yml');
+  assert.equal(lintFmt.data.runs.using, 'composite');
+  assert.equal(lintFmt.data.inputs['bun-version'].default, '1.5.0');
+  assert.equal(lintFmt.data.inputs['install-deps'].default, 'false');
+  assert.equal(lintFmt.data.inputs['max-warnings'].default, '0');
+  assert.doesNotMatch(lintFmt.raw, /actions\/setup-node/);
+  assert.match(lintFmt.raw, /bun fmt --check --no-script/);
+  assert.match(lintFmt.raw, /bun lint --no-script "--max-warnings=\$IN_MAX_WARNINGS"/);
+  assert.match(lintFmt.raw, /inputs\.type-aware == 'true'/);
+
+  const bunTest = loadYaml('.github/actions/bun-test/action.yml');
+  assert.equal(bunTest.data.runs.using, 'composite');
+  assert.equal(bunTest.data.inputs['bun-version'].default, '1.5.0');
+  assert.equal(bunTest.data.inputs['min-lines'].default, '90');
+  assert.equal(bunTest.data.inputs['min-functions'].default, '90');
+  assert.doesNotMatch(bunTest.raw, /actions\/setup-node/);
+  assert.match(bunTest.raw, /lcov_gate\.ts/);
+  assert.match(bunTest.raw, /bun test --coverage --coverage-reporter=text --coverage-reporter=lcov/);
+  for (const mod of [check, lintFmt, bunTest]) {
+    for (const step of mod.data.runs.steps) {
+      if (step.run) {
+        assert.equal(step.shell, 'bash');
+      }
+    }
+  }
+});

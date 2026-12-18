@@ -1,0 +1,163 @@
+name: "Bun Test"
+description: "Thin L1 composite action: setup Bun without Node, run bun test --coverage, and enforce aggregate LCOV and unimported-file gates"
+
+inputs:
+  working-directory:
+    description: "Working directory relative to repo root"
+    required: false
+    default: "."
+  bun-version:
+    description: "Exact Bun version"
+    required: false
+    default: "1.5.0"
+  command:
+    description: "Custom bun test command (empty runs bun test --coverage --coverage-reporter=text --coverage-reporter=lcov --coverage-dir=<coverage-dir>)"
+    required: false
+    default: ""
+  coverage-dir:
+    description: "Coverage output directory relative to working-directory"
+    required: false
+    default: "coverage"
+  lcov-path:
+    description: "Override lcov.info path relative to working-directory (defaults to <coverage-dir>/lcov.info)"
+    required: false
+    default: ""
+  min-lines:
+    description: "Aggregate line coverage threshold percentage (0-100)"
+    required: false
+    default: "90"
+  min-functions:
+    description: "Aggregate function coverage threshold percentage (0-100)"
+    required: false
+    default: "90"
+  min-branches:
+    description: "Optional aggregate branch threshold percentage; fails closed if lcov lacks BRF/BRH"
+    required: false
+    default: ""
+  source-globs:
+    description: "Optional newline- or comma-separated source globs relative to working-directory to catch unimported files"
+    required: false
+    default: ""
+  exclude-globs:
+    description: "Optional newline- or comma-separated globs excluded from unimported-file check"
+    required: false
+    default: ""
+  install-deps:
+    description: "Run frozen bun install before tests"
+    required: false
+    default: "true"
+  install-policy:
+    description: "Lifecycle script policy: blocked, trusted, or project"
+    required: false
+    default: "blocked"
+  extra-install-dirs:
+    description: "Newline- or comma-separated extra directories needing frozen bun install"
+    required: false
+    default: ""
+  pre-command:
+    description: "Optional setup command run before tests"
+    required: false
+    default: ""
+
+runs:
+  using: "composite"
+  steps:
+    - name: Setup Bun
+      uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      with:
+        bun-version: ${{ inputs.bun-version }}
+
+    - name: Verify Bun version
+      shell: bash
+      env:
+        IN_BUN_VERSION: ${{ inputs.bun-version }}
+      run: |
+        set -euo pipefail
+        actual="$(bun --version)"
+        if [ "$actual" != "$IN_BUN_VERSION" ]; then
+          echo "::error::Expected Bun $IN_BUN_VERSION, got $actual"
+          exit 1
+        fi
+
+    - name: Install dependencies
+      if: inputs.install-deps == 'true'
+      shell: bash
+      env:
+        IN_WORKDIR: ${{ inputs.working-directory }}
+        IN_POLICY: ${{ inputs.install-policy }}
+        IN_EXTRA_DIRS: ${{ inputs.extra-install-dirs }}
+      run: |
+        set -euo pipefail
+        install_args=(install --frozen-lockfile)
+        case "$IN_POLICY" in
+          blocked) install_args+=(--ignore-scripts) ;;
+          trusted|project) ;;
+          *) echo "::error::Invalid install-policy: $IN_POLICY"; exit 1 ;;
+        esac
+
+        run_install() {
+          local dir="$1"
+          bun -e "
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const raw = process.argv[1];
+            const parts = raw.replaceAll('\\\\', '/').split('/');
+            if (path.isAbsolute(raw) || parts.includes('..')) throw new Error('Path traversal forbidden: ' + raw);
+            const root = fs.realpathSync('.');
+            const target = fs.realpathSync(path.resolve(root, raw));
+            const rel = path.relative(root, target);
+            if (rel.startsWith('..') || path.isAbsolute(rel)) throw new Error('Symlink escapes repo root: ' + raw);
+            if (!fs.existsSync(path.join(target, 'bun.lock')) && !fs.existsSync(path.join(target, 'bun.lockb'))) {
+              throw new Error('Missing bun lockfile in ' + raw);
+            }
+            if (process.env.IN_POLICY === 'trusted') {
+              const pkg = JSON.parse(fs.readFileSync(path.join(target, 'package.json'), 'utf8'));
+              if (!Array.isArray(pkg.trustedDependencies)) throw new Error('trustedDependencies array required in ' + raw);
+            }
+          " "$dir"
+          (cd "$dir" && bun "${install_args[@]}")
+        }
+
+        run_install "$IN_WORKDIR"
+        if [ -n "$IN_EXTRA_DIRS" ]; then
+          while IFS= read -r raw_dir; do
+            d="$(echo "$raw_dir" | xargs)"
+            [ -z "$d" ] || [ "$d" = "$IN_WORKDIR" ] && continue
+            run_install "$d"
+          done <<< "$(printf '%s' "$IN_EXTRA_DIRS" | tr ',' '\n')"
+        fi
+
+    - name: Run pre-command
+      if: inputs.pre-command != ''
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        IN_PRE_COMMAND: ${{ inputs.pre-command }}
+      run: bash -euo pipefail -c "$IN_PRE_COMMAND"
+
+    - name: Run bun test with coverage
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        IN_COMMAND: ${{ inputs.command }}
+        IN_COVERAGE_DIR: ${{ inputs.coverage-dir }}
+      run: |
+        set -euo pipefail
+        if [ -n "$IN_COMMAND" ]; then
+          bash -euo pipefail -c "$IN_COMMAND"
+        else
+          bun test --coverage --coverage-reporter=text --coverage-reporter=lcov "--coverage-dir=$IN_COVERAGE_DIR"
+        fi
+
+    - name: Enforce aggregate LCOV coverage gate
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        IN_LCOV_PATH: ${{ inputs.lcov-path != '' && inputs.lcov-path || format('{0}/lcov.info', inputs.coverage-dir) }}
+        IN_BASE_DIR: "."
+        IN_MIN_LINES: ${{ inputs.min-lines }}
+        IN_MIN_FUNCTIONS: ${{ inputs.min-functions }}
+        IN_MIN_BRANCHES: ${{ inputs.min-branches }}
+        IN_SOURCE_GLOBS: ${{ inputs.source-globs }}
+        IN_EXCLUDE_GLOBS: ${{ inputs.exclude-globs }}
+      run: bun "${{ github.action_path }}/lcov_gate.ts"

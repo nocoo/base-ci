@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (v2026.28)
+
+- Bump the shared Bun default from `1.4.2` to `1.5.0` in `setup-js`, `self-test-quality.yml` (`ubuntu-latest` + `macos-latest`), tests, and docs.
+- Add three Node-free thin Bun 1.5 composite actions:
+  - `.github/actions/bun-check` (`S1: Types`): runs `bun check --no-script` with frozen install and symlink/traversal guards.
+  - `.github/actions/bun-lint-fmt` (`S2: Lint`): runs `bun fmt --check --no-script` and `bun lint --no-script --max-warnings=0` with no `node_modules` install by default (auto-installs when `type-aware: true`).
+  - `.github/actions/bun-test` (`L1: Unit`): runs `bun test --coverage` with `lcov_gate.ts` enforcing aggregate `LF/LH`, `FNF/FNH`, optional fail-closed `BRF/BRH`, and unimported-file detection.
+
 ## v2026.27 - 2026-12-19
 
 - Bump the shared Node.js default from `26.12.1` to `26.15.1` (addresses Critical `CVE-2026-143945` and December 9, 2026 security releases) in `setup-js`, `quality.yml`, `test-job.yml`, self-tests, and docs.

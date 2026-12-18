@@ -1,5 +1,14 @@
 # Changelog
 
+## v2026.27 - 2026-12-19
+
+- Bump the shared Node.js default from `26.12.1` to `26.15.1` (addresses Critical `CVE-2026-143945` and December 9, 2026 security releases) in `setup-js`, `quality.yml`, `test-job.yml`, self-tests, and docs.
+- Repin internal composite action references to the reachable `setup-js` commit (`6a0cd8d`).
+
+## v2026.26 - 2026-11-29
+
+- Switch `deploy-docker.yml` and `ssh-deploy` to zero-secret Tailscale SSH mode and public GHCR pulls (`3bf578a`, `88a1b54`).
+
 ## v2026.25 - 2026-11-27
 
 - Cache `pnpm` store automatically in `.github/actions/setup-js` (`cache: true` default, keyed by `runner.os`, resolved `pnpm` version, and deterministic SHA-256 hash across declared `pnpm-lock.yaml` files).

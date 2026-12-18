@@ -98,7 +98,7 @@ jobs:
 
       - name: Setup JS and dependencies (if security-command requires runtime)
         if: inputs.package-manager != 'none'
-        uses: nocoo/base-ci/.github/actions/setup-js@3bf578a6bc4826a0a32090ae4be20d0536cb587e
+        uses: nocoo/base-ci/.github/actions/setup-js@6a0cd8d8f37a2d9fcd0bbfe064091048b8b14088
         with:
           package-manager: ${{ inputs.package-manager }}
           runtime-version: ${{ inputs.runtime-version }}
@@ -108,7 +108,7 @@ jobs:
           extra-install-dirs: ${{ inputs.extra-install-dirs }}
 
       - name: Install security scanners (gitleaks + osv-scanner)
-        uses: nocoo/base-ci/.github/actions/setup-security-scanners@3bf578a6bc4826a0a32090ae4be20d0536cb587e
+        uses: nocoo/base-ci/.github/actions/setup-security-scanners@6a0cd8d8f37a2d9fcd0bbfe064091048b8b14088
 
       - name: "G1: Gitleaks Secret Scan"
         if: inputs.scan-secrets

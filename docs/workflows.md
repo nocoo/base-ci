@@ -134,7 +134,7 @@ GitHub prefixes the required check name with the caller job, so the displayed na
 | `runtime-version` | An exact package manager version, including the patch |
 | `node-version` | An exact Node version; independent of the package manager version |
 | Runtime resolution | Explicit input, project version metadata, then the pinned default |
-| Defaults | Bun 1.4.2, Node 26.12.1, npm 11.19.1, pnpm 10.34.5 |
+| Defaults | Bun 1.4.2, Node 26.15.1, npm 11.19.1, pnpm 10.34.5 |
 | `install-policy: blocked` | Frozen install with lifecycle scripts disabled |
 | `install-policy: trusted` | Bun only; every installed directory must declare `trustedDependencies` explicitly |
 | `install-policy: project` | Frozen install using the project's lifecycle policy |

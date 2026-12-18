@@ -1,5 +1,5 @@
 # Reusable Workers deployment (D1-D5, same-run quality-gated). Pin callers to a full commit SHA.
-# Internal composite: nocoo/base-ci/.github/actions/setup-js@3bf578a6bc4826a0a32090ae4be20d0536cb587e (see .github/internal-provider-pin.txt)
+# Internal composite: nocoo/base-ci/.github/actions/setup-js@6a0cd8d8f37a2d9fcd0bbfe064091048b8b14088 (see .github/internal-provider-pin.txt)
 # Do not change internal pins to relative paths (caller checkout is consumer source).
 
 name: Deploy Worker
@@ -374,12 +374,12 @@ jobs:
           (inputs.wrangler-version == '' || inputs.wrangler-version == 'lockfile') &&
           (inputs.deploy-script == '' || inputs.d1-migrations)
         id: locked-wrangler
-        uses: nocoo/base-ci/.github/actions/resolve-locked-wrangler@3bf578a6bc4826a0a32090ae4be20d0536cb587e
+        uses: nocoo/base-ci/.github/actions/resolve-locked-wrangler@6a0cd8d8f37a2d9fcd0bbfe064091048b8b14088
         with:
           working-directory: ${{ steps.paths.outputs.working-directory }}
 
       - name: "D1: Preflight — Setup JS"
-        uses: nocoo/base-ci/.github/actions/setup-js@3bf578a6bc4826a0a32090ae4be20d0536cb587e
+        uses: nocoo/base-ci/.github/actions/setup-js@6a0cd8d8f37a2d9fcd0bbfe064091048b8b14088
         with:
           package-manager: ${{ inputs.package-manager }}
           runtime-version: ${{ inputs.runtime-version }}

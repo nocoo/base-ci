@@ -113,7 +113,7 @@ jobs:
             fi
           fi
       - id: plan
-        uses: nocoo/base-ci/.github/actions/docker-manifest@3bf578a6bc4826a0a32090ae4be20d0536cb587e
+        uses: nocoo/base-ci/.github/actions/docker-manifest@6a0cd8d8f37a2d9fcd0bbfe064091048b8b14088
         with:
           images: ${{ inputs.images }}
           source-sha: ${{ github.sha }}
@@ -234,7 +234,7 @@ jobs:
           merge-multiple: true
       - id: manifest
         if: inputs.rollback-sha == ''
-        uses: nocoo/base-ci/.github/actions/docker-manifest@3bf578a6bc4826a0a32090ae4be20d0536cb587e
+        uses: nocoo/base-ci/.github/actions/docker-manifest@6a0cd8d8f37a2d9fcd0bbfe064091048b8b14088
         with:
           images: ${{ inputs.images }}
           source-sha: ${{ needs.d1-preflight.outputs.sha }}
@@ -257,7 +257,7 @@ jobs:
           echo '::error::SSH host is unreachable on Tailscale SSH port 22'
           exit 1
       - name: Deploy verified images
-        uses: nocoo/base-ci/.github/actions/ssh-deploy@3bf578a6bc4826a0a32090ae4be20d0536cb587e
+        uses: nocoo/base-ci/.github/actions/ssh-deploy@6a0cd8d8f37a2d9fcd0bbfe064091048b8b14088
         env:
           IMAGE_SHA: ${{ needs.d1-preflight.outputs.sha }}
           RELEASE_IMAGES: ${{ steps.manifest.outputs.release-images }}
@@ -366,7 +366,7 @@ jobs:
         run: bash -euo pipefail -c "$VERIFY_COMMAND"
       - name: "D5: Auto-Rollback — Restore previous Docker release"
         if: ${{ failure() && inputs.auto-rollback && inputs.rollback-sha == '' && steps.d5-verify.outcome == 'failure' }}
-        uses: nocoo/base-ci/.github/actions/ssh-deploy@3bf578a6bc4826a0a32090ae4be20d0536cb587e
+        uses: nocoo/base-ci/.github/actions/ssh-deploy@6a0cd8d8f37a2d9fcd0bbfe064091048b8b14088
         env:
           IMAGE_SHA: ${{ needs.d1-preflight.outputs.sha }}
           DEPLOY_DIRECTORY: ${{ inputs.deploy-directory }}

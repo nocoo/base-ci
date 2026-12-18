@@ -12,8 +12,8 @@ jobs:
     uses: ./.github/workflows/test-job.yml
     with:
       runtime: none
-      node-version: '26.12.1'
-      command: node -e "require('node:assert/strict').equal(process.versions.node, '26.12.1')"
+      node-version: '26.15.1'
+      command: node -e "require('node:assert/strict').equal(process.versions.node, '26.15.1')"
 
   # ─────────────────────────────────────────────────────
   # 1. Native runner test (Python / macOS & Linux matrix support)

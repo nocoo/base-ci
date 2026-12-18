@@ -75,7 +75,7 @@ function fixture(t, overrides = {}) {
     WORKDIR: '.',
     WRANGLER_WD: '.',
     PACKAGE_MANAGER: 'bun',
-    RUNTIME_VERSION: '1.4.2',
+    RUNTIME_VERSION: '1.5.0',
     NODE_VERSION: '',
     INSTALL_POLICY: 'blocked',
     DEPLOY_CLI: 'wrangler',

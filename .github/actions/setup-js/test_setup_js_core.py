@@ -52,6 +52,13 @@ class TestSetupJsCore(unittest.TestCase):
             self.assertEqual(runtime, "1.3.11")
             self.assertEqual(node, "22.14.0")
 
+    def test_resolve_runtimes_bun_default(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            runtime, node, mgr = resolve_runtimes(tmpdir, "bun", "", "")
+            self.assertEqual(runtime, "1.5.0")
+            self.assertEqual(node, "26.15.1")
+            self.assertEqual(mgr, "bun")
+
     def test_normalize_and_validate_dir_symlink_escape(self):
         with tempfile.TemporaryDirectory() as repo_root:
             with tempfile.TemporaryDirectory() as outside:

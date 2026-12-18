@@ -34,7 +34,7 @@ jobs:
   quality:
     uses: nocoo/base-ci/.github/workflows/quality.yml@BASE_CI_SHA
     with:
-      runtime-version: '1.4.2'
+      runtime-version: '1.5.0'
       install-policy: blocked
       coverage-path: coverage
 ```

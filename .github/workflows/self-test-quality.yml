@@ -61,7 +61,11 @@ jobs:
             directory: .github/fixtures/quality-basic
             runner: ubuntu-latest
           - runtime: bun
-            version: '1.4.2'
+            version: '1.5.0'
+            directory: .github/fixtures/quality-basic
+            runner: ubuntu-latest
+          - runtime: bun
+            version: '1.5.0'
             directory: .github/fixtures/quality-basic
             runner: macos-latest
     uses: ./.github/workflows/test-job.yml

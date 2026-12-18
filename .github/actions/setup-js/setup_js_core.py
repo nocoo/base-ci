@@ -82,7 +82,7 @@ def resolve_runtimes(workdir: str, pkg_mgr: str, req_runtime: str, req_node: str
                         eff_runtime = clean_version(content.splitlines()[0])
                         break
                 if not eff_runtime:
-                    eff_runtime = "1.4.2"
+                    eff_runtime = "1.5.0"
         elif pkg_mgr == "pnpm":
             if pm_name == "pnpm" and pm_version:
                 eff_runtime = pm_version

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased (v2026.28)
+## v2026.28 - 2026-12-19
 
 - Bump the shared Bun default from `1.4.2` to `1.5.0` in `setup-js`, `self-test-quality.yml` (`ubuntu-latest` + `macos-latest`), tests, and docs.
 - Add three Node-free thin Bun 1.5 composite actions:

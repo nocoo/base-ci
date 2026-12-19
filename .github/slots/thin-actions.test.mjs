@@ -717,24 +717,95 @@ test('bun-check, bun-lint-fmt, and bun-test actions satisfy Node-free thin Bun 1
   assert.equal(lintFmt.data.inputs['bun-version'].default, '1.5.0');
   assert.equal(lintFmt.data.inputs['install-deps'].default, 'false');
   assert.equal(lintFmt.data.inputs['max-warnings'].default, '0');
+  assert.equal(lintFmt.data.inputs['type-aware-rules'].default, '');
   assert.doesNotMatch(lintFmt.raw, /actions\/setup-node/);
   assert.match(lintFmt.raw, /bun fmt --check --no-script/);
   assert.match(lintFmt.raw, /bun lint --no-script "--max-warnings=\$IN_MAX_WARNINGS"/);
-  assert.match(lintFmt.raw, /inputs\.type-aware == 'true'/);
+  assert.match(lintFmt.raw, /inputs\.type-aware == 'true' \|\| inputs\.type-aware-rules != ''/);
+  assert.match(lintFmt.raw, /\.oxlintrc\.json/);
+  assert.match(lintFmt.raw, /Invalid rule name/);
 
   const bunTest = loadYaml('.github/actions/bun-test/action.yml');
   assert.equal(bunTest.data.runs.using, 'composite');
   assert.equal(bunTest.data.inputs['bun-version'].default, '1.5.0');
   assert.equal(bunTest.data.inputs['min-lines'].default, '90');
   assert.equal(bunTest.data.inputs['min-functions'].default, '90');
+  assert.equal(bunTest.data.inputs.aot.default, 'false');
+  assert.equal(bunTest.data.inputs.shard.default, '');
+  assert.equal(bunTest.data.inputs['timings-file'].default, '');
+  assert.equal(bunTest.data.inputs['update-timings'].default, 'false');
   assert.doesNotMatch(bunTest.raw, /actions\/setup-node/);
   assert.match(bunTest.raw, /lcov_gate\.ts/);
   assert.match(bunTest.raw, /bun test --coverage --coverage-reporter=text --coverage-reporter=lcov/);
-  for (const mod of [check, lintFmt, bunTest]) {
+  assert.match(bunTest.raw, /--shard=\$IN_SHARD/);
+  assert.match(bunTest.raw, /--timings=\$IN_TIMINGS_FILE/);
+  assert.match(bunTest.raw, /--update-timings/);
+  assert.match(bunTest.raw, /--aot/);
+
+  const bunCompile = loadYaml('.github/actions/bun-compile/action.yml');
+  assert.equal(bunCompile.data.runs.using, 'composite');
+  assert.equal(bunCompile.data.inputs['bun-version'].default, '1.5.0');
+  assert.equal(bunCompile.data.inputs.entry.required, true);
+  assert.equal(bunCompile.data.inputs.outfile.required, true);
+  assert.equal(bunCompile.data.inputs.aot.default, 'true');
+  assert.equal(bunCompile.data.inputs.trim.default, 'true');
+  assert.equal(bunCompile.data.inputs['autoload-dotenv'].default, 'false');
+  assert.equal(bunCompile.data.inputs['autoload-bunfig'].default, 'false');
+  assert.doesNotMatch(bunCompile.raw, /actions\/setup-node/);
+  assert.match(bunCompile.raw, /oven-sh\/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6/);
+  assert.match(bunCompile.raw, /--aot does not support cross-compilation/);
+  assert.match(bunCompile.raw, /bun compile --no-script/);
+  assert.match(bunCompile.raw, /--no-compile-autoload-dotenv/);
+  assert.match(bunCompile.raw, /Symlink escapes repo root/);
+
+  for (const mod of [check, lintFmt, bunTest, bunCompile]) {
     for (const step of mod.data.runs.steps) {
       if (step.run) {
         assert.equal(step.shell, 'bash');
       }
     }
+  }
+});
+
+test('bun-compile rejects cross-compile target when aot=true', () => {
+  const { data } = loadYaml('.github/actions/bun-compile/action.yml');
+  const compileStep = data.runs.steps.find((s) => s.name === 'Compile standalone executable');
+  assert.ok(compileStep, 'missing compile step');
+  const dir = mkdtempSync(join(tmpdir(), 'bun-compile-test-'));
+  try {
+    assert.throws(
+      () =>
+        execFileSync('bash', ['-c', compileStep.run], {
+          cwd: dir,
+          env: {
+            ...process.env,
+            IN_ENTRY: 'src/index.ts',
+            IN_OUTFILE: 'dist/app',
+            IN_TARGET: 'bun-windows-x64',
+            IN_AOT: 'true',
+            IN_TRIM: 'true',
+            IN_TRIM_LOCALES: '',
+            IN_HARDEN: '',
+            IN_NO_FN_SRC: 'false',
+            IN_AUTOLOAD_DOTENV: 'false',
+            IN_AUTOLOAD_BUNFIG: 'false',
+            IN_ASSETS: '',
+            IN_ORDER_FILE: '',
+            IN_RECORD_ORDER: 'false',
+            IN_EXPLAIN: 'trim',
+            IN_SMOKE_ARGS: '',
+          },
+          stdio: 'pipe',
+        }),
+      (err) => {
+        assert.match(
+          `${err.stdout || ''}${err.stderr || ''}`,
+          /--aot does not support cross-compilation/,
+        );
+        return true;
+      },
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

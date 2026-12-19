@@ -46,6 +46,10 @@ inputs:
     description: "Extra arguments appended to bun lint --no-script"
     required: false
     default: ""
+  type-aware-rules:
+    description: "Optional comma- or newline-separated allowlist of type-aware rules (e.g. typescript/no-floating-promises,typescript/restrict-template-expressions); runs isolated from noisy no-unsafe-* defaults"
+    required: false
+    default: ""
 
 runs:
   using: "composite"
@@ -68,7 +72,7 @@ runs:
         fi
 
     - name: Install dependencies (when required)
-      if: inputs.install-deps == 'true' || inputs.type-aware == 'true'
+      if: inputs.install-deps == 'true' || inputs.type-aware == 'true' || inputs.type-aware-rules != ''
       shell: bash
       env:
         IN_WORKDIR: ${{ inputs.working-directory }}
@@ -136,6 +140,7 @@ runs:
       working-directory: ${{ inputs.working-directory }}
       env:
         IN_TYPE_AWARE: ${{ inputs.type-aware }}
+        IN_TYPE_AWARE_RULES: ${{ inputs.type-aware-rules }}
         IN_MAX_WARNINGS: ${{ inputs.max-warnings }}
         IN_LINT_ARGS: ${{ inputs.lint-args }}
       run: |
@@ -149,3 +154,35 @@ runs:
           cmd+=("${extra[@]}")
         fi
         "${cmd[@]}"
+
+        if [ -n "$IN_TYPE_AWARE_RULES" ]; then
+          tmp_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/bunlint-ta-XXXXXX")"
+          trap 'rm -rf "$tmp_dir"' EXIT
+          cfg="$tmp_dir/.oxlintrc.json"
+          bun -e '
+            const fs = require("node:fs");
+            const raw = process.env.IN_TYPE_AWARE_RULES || "";
+            const rules = raw.split(/[\n,]+/).map((s) => s.trim()).filter(Boolean);
+            const ok = /^[@a-zA-Z0-9_/-]+$/;
+            const map = {};
+            for (const r of rules) {
+              if (!ok.test(r)) throw new Error("Invalid rule name: " + r);
+              map[r] = "error";
+            }
+            const cfg = {
+              plugins: ["typescript"],
+              categories: {
+                correctness: "off",
+                suspicious: "off",
+                pedantic: "off",
+                perf: "off",
+                style: "off",
+                restriction: "off",
+                nursery: "off",
+              },
+              rules: map,
+            };
+            fs.writeFileSync(process.argv[1], JSON.stringify(cfg, null, 2));
+          ' "$cfg"
+          bun lint --no-script --config "$cfg" --type-aware "--max-warnings=$IN_MAX_WARNINGS"
+        fi

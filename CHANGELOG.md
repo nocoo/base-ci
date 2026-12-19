@@ -1,5 +1,11 @@
 # Changelog
 
+## v2026.29 - 2026-12-19
+
+- Add `.github/actions/bun-compile` (Node-free thin AOT composite action): compiles native-arch executables with `bun compile --no-script --trim --explain=trim`, fails fast if `aot: true` is paired with a non-host `target`, defaults `autoload-dotenv` and `autoload-bunfig` to `false`, supports `harden`/`no-function-source`/`assets`/`order-file`/`record-order`, ad-hoc codesigns on macOS, and runs a post-build smoke check.
+- Extend `.github/actions/bun-test` with opt-in `aot`, `shard`, `timings-file`, and `update-timings` inputs for AOT regression verification and balanced multi-shard execution.
+- Extend `.github/actions/bun-lint-fmt` with opt-in `type-aware-rules` allowlist (runs via an isolated temp `.oxlintrc.json` with all categories off so teams can enforce high-signal rules like `typescript/no-floating-promises` and `typescript/restrict-template-expressions` without `no-unsafe-*` noise).
+
 ## v2026.28 - 2026-12-19
 
 - Bump the shared Bun default from `1.4.2` to `1.5.0` in `setup-js`, `self-test-quality.yml` (`ubuntu-latest` + `macos-latest`), tests, and docs.

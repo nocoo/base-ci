@@ -58,6 +58,22 @@ inputs:
     description: "Optional setup command run before tests"
     required: false
     default: ""
+  aot:
+    description: "Run bun test --aot (experimental ahead-of-time test execution)"
+    required: false
+    default: "false"
+  shard:
+    description: "Optional bun test --shard value (e.g. 1/3)"
+    required: false
+    default: ""
+  timings-file:
+    description: "Optional bun test --timings JSON path for balanced sharding/parallelism"
+    required: false
+    default: ""
+  update-timings:
+    description: "Write measured per-file durations back to timings-file (--update-timings)"
+    required: false
+    default: "false"
 
 runs:
   using: "composite"
@@ -141,12 +157,29 @@ runs:
       env:
         IN_COMMAND: ${{ inputs.command }}
         IN_COVERAGE_DIR: ${{ inputs.coverage-dir }}
+        IN_AOT: ${{ inputs.aot }}
+        IN_SHARD: ${{ inputs.shard }}
+        IN_TIMINGS_FILE: ${{ inputs.timings-file }}
+        IN_UPDATE_TIMINGS: ${{ inputs.update-timings }}
       run: |
         set -euo pipefail
         if [ -n "$IN_COMMAND" ]; then
           bash -euo pipefail -c "$IN_COMMAND"
         else
-          bun test --coverage --coverage-reporter=text --coverage-reporter=lcov "--coverage-dir=$IN_COVERAGE_DIR"
+          cmd=(bun test --coverage --coverage-reporter=text --coverage-reporter=lcov "--coverage-dir=$IN_COVERAGE_DIR")
+          if [ "$IN_AOT" = "true" ]; then
+            cmd+=(--aot)
+          fi
+          if [ -n "$IN_SHARD" ]; then
+            cmd+=("--shard=$IN_SHARD")
+          fi
+          if [ -n "$IN_TIMINGS_FILE" ]; then
+            cmd+=("--timings=$IN_TIMINGS_FILE")
+            if [ "$IN_UPDATE_TIMINGS" = "true" ]; then
+              cmd+=(--update-timings)
+            fi
+          fi
+          "${cmd[@]}"
         fi
 
     - name: Enforce aggregate LCOV coverage gate

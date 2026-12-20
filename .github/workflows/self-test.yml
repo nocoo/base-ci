@@ -101,6 +101,52 @@ jobs:
           print(f'  Inputs: {len(inputs)}')
           "
 
+  helper-checks:
+    name: Lint and typecheck helpers
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.5.0"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.15.1"
+      - name: Lint and typecheck JS/TS helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          bun lint --no-script --max-warnings=0 .github/actions .github/slots .github/scripts .github/types
+          bun check --no-script -p .github/tsconfig.helpers.json
+          count=0
+          while IFS= read -r file; do
+            node --check "$file"
+            count=$((count + 1))
+          done < <(find .github/actions .github/slots .github/scripts -name '*.mjs' | sort)
+          test "$count" -gt 0
+      - name: Test Bun TypeScript helpers
+        shell: bash
+        run: bun test ./.github/actions/bun-test/lcov_gate.test.ts
+      - name: Lint and syntax-check Python helpers
+        shell: bash
+        run: |
+          set -euo pipefail
+          py_files=()
+          while IFS= read -r file; do
+            py_files+=("$file")
+          done < <(find .github/actions .github/slots .github/scripts -name '*.py' | sort)
+          test "${#py_files[@]}" -gt 0
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache" python3 -m py_compile "${py_files[@]}"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/astral-sh/ruff/releases/download/0.17.8/ruff-x86_64-unknown-linux-gnu.tar.gz \
+            -o "$RUNNER_TEMP/ruff.tar.gz"
+          echo "eb8f0373b712c82e328f85665d1db98ca3442c7e3a7bf6ba64bc9cbaaf94d5d5  $RUNNER_TEMP/ruff.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/ruff.tar.gz" -C "$RUNNER_TEMP" --strip-components=1 ruff-x86_64-unknown-linux-gnu/ruff
+          "$RUNNER_TEMP/ruff" check --config .github/ruff.toml .github/actions .github/slots .github/scripts
+
   # Behavior coverage for the v2026.2 hardening inputs.
   #
   # The fixture under .github/fixtures/self-test/ pulls a local

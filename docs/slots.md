@@ -1,10 +1,10 @@
-# quality.yml — System0 槽位实现说明
+# quality-slots 与 quality.yml — 槽位实现说明
 
-槽位定义、用途、约束与阶段目标仅以 [System0 quality skill](https://github.com/nocoo/workflow/blob/main/agents/skills/system0-quality/SKILL.md)（当前 v1.3.0）为准。本文只描述 **base-ci 如何在 `quality.yml` 中接线**，不重复 skill 中的语义。
+槽位定义、用途、约束与阶段目标以 `system1-quality` 规范为准。本文描述 **base-ci 如何通过轻量 composite actions 与旧版 `quality.yml` 接线**，不重复 skill 中的语义。
 
-- 编排入口：[`.github/workflows/quality.yml`](../.github/workflows/quality.yml)
-- Z1 校验：同一文件内 `z1-gate` 作业（内联 Python，见 `# SLOT_GATE_PYTHON_BEGIN`）
-- 独立工作流：`security.yml`、`workflow-lint.yml`、`test-job.yml` 仍可直接调用，但不在 `quality.yml` 的 Z1 范围内
+- **推荐路径（新仓库）**：仓库本地 `.github/workflows/quality-slots.yml`（`on: workflow_call`）组合轻量 composite actions（`bun-check`、`bun-lint-fmt`、`bun-test`、`bun-compile`、`lint-workflows`、`scan-secrets`、`scan-dependencies`、`setup-playwright`、`z1-gate`），由 `.github/workflows/pipeline.yml` 的 `quality` 作业调用；完整输入与示例见 [workflows.md](workflows.md)。
+- **旧版复用包装**：[`.github/workflows/quality.yml`](../.github/workflows/quality.yml)（及更早的 `bun-quality.yml`）仅保留以兼容已锁 SHA 的存量调用方；下文槽位键与 `slot-status` 说明主要适用于 `quality.yml` 内部接线（`z1-gate` 内联 Python 见 `# SLOT_GATE_PYTHON_BEGIN`）。
+- 独立工作流：`security.yml`、`workflow-lint.yml`、`test-job.yml` 仍可直接调用，但不在 `quality.yml` 的 Z1 范围内。
 
 ## 规范检查名与作业键
 
@@ -73,9 +73,9 @@ G1 在 CI 中对检出内容执行 `gitleaks detect --no-git`。G2 扫描调用�
 - 证据工件：`l4-artifact-*`（或弃用 `l3-artifact-*`）；保留天数固定为 7 天。
 - 同时传入规范输入与弃用别名且取值冲突时，Z1 会失败。
 
-## 原生（macOS）骨架
+## 原生 `quality-slots.yml` 骨架（推荐）
 
-需要非 `ubuntu-latest` runner 的仓库仍使用仓库内 `workflow_call` 工作流；作业 **显示名** 须与上表检查名后缀一致，以便 `quality / <ID>: <Name>` 对齐。详见 skill 与历史消费方范例（meowth、showtime 等）。
+所有新仓库（含纯 Linux/Bun、Worker、Docker 与 macOS 仓库）均使用仓库本地 `on: workflow_call` 工作流（`.github/workflows/quality-slots.yml`）组合轻量 composite actions，由 `pipeline.yml` 的 `quality` 作业调用；作业 **显示名** 与上表检查名后缀一致（`S1: Types` … `Z1: Gate`），以便分支保护统一要求 `quality / Z1: Gate`。完整骨架见 [workflows.md](workflows.md)。
 
 ## 发布与交付槽位（D1–D5，同一 Pipeline 闭环）
 

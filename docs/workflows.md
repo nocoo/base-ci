@@ -4,23 +4,149 @@ Shared GitHub Actions workflows for nocoo projects: JavaScript quality checks, n
 
 Consumers keep their triggers, project commands, deployment environment and a few switches. Package installation, runtime setup, scanning, artifact handling and release source validation live here. Pin every reference to the full commit SHA from a reviewed release. `BASE_CI_SHA` in the examples is a placeholder that must be replaced with a literal 40-character SHA.
 
-## Choose a workflow
+## Choose an integration pattern
+
+New repositories compose a repo-local `.github/workflows/quality-slots.yml` (`on: workflow_call`) from `base-ci`'s **thin composite actions**, orchestrated alongside `D1`–`D5` deployment in `.github/workflows/pipeline.yml`. This keeps slot jobs transparent, runner-flexible, and free of Node/wrapper overhead.
+
+`quality.yml` and `bun-quality.yml` are **legacy reusable wrappers** kept working for existing pinned refs; do not migrate new repositories onto them.
+
+### Thin composite actions (recommended for `quality-slots.yml`)
+
+Pin every action reference to the full 40-character provider SHA:
+
+| Action | Slot | Pinned tool / runtime | Key inputs |
+| --- | --- | --- | --- |
+| [bun-check](../.github/actions/bun-check/action.yml) | `S1: Types` | Node-free Bun `1.5.0` (`bun check --no-script`) | `working-directory` (`.`), `bun-version` (`1.5.0`), `tsconfig`, `project-references` (`false`), `install-deps` (`true`), `install-policy` (`blocked`), `extra-install-dirs`, `pre-command`, `args` |
+| [bun-lint-fmt](../.github/actions/bun-lint-fmt/action.yml) | `S2: Lint` | Node-free Bun `1.5.0` (`bun fmt --check` + `bun lint`) | `working-directory` (`.`), `bun-version` (`1.5.0`), `format` (`true`), `lint` (`true`), `type-aware` (`false`), `type-aware-rules`, `max-warnings` (`0`), `install-deps` (`false`), `install-policy` (`blocked`), `extra-install-dirs`, `fmt-args`, `lint-args` |
+| [lint-workflows](../.github/actions/lint-workflows/action.yml) | `S3: Workflow` | `actionlint` `1.7.12` + 40-hex SHA pin verifier | `files` (`''`), `required-reusable-workflow` (`''`) |
+| [scan-secrets](../.github/actions/scan-secrets/action.yml) | `G1: Secrets` | `gitleaks` `8.30.1` | `working-directory` (`.`), `config` (auto-detects `.gitleaks.toml`), `ignore-path` (auto-detects `.gitleaksignore`) |
+| [scan-dependencies](../.github/actions/scan-dependencies/action.yml) | `G2: Dependencies` | `osv-scanner` `2.5.1` | `lockfiles` (required, comma/newline-separated), `working-directory` (`.`), `config` (auto-detects `osv-scanner.toml`) |
+| [bun-test](../.github/actions/bun-test/action.yml) | `L1: Unit` | Node-free Bun `1.5.0` (`bun test --coverage` + `lcov_gate.ts`) | `working-directory` (`.`), `bun-version` (`1.5.0`), `command`, `coverage-dir` (`coverage`), `lcov-path`, `min-lines` (`90`), `min-functions` (`90`), `min-branches`, `source-globs`, `exclude-globs`, `aot` (`false`), `shard`, `timings-file`, `update-timings` (`false`), `install-deps` (`true`), `install-policy` (`blocked`), `extra-install-dirs`, `pre-command` |
+| [bun-compile](../.github/actions/bun-compile/action.yml) | `B1` / `P1` | Node-free Bun `1.5.0` (`bun compile --no-script` AOT binary) | `entry` (required), `outfile` (required), `target`, `aot` (`true`), `trim` (`true`), `trim-locales`, `harden`, `no-function-source` (`false`), `autoload-dotenv` (`false`), `autoload-bunfig` (`false`), `assets`, `order-file`, `record-order` (`false`), `explain` (`trim`), `smoke-args` (`--help`), `install-deps` (`true`), `install-policy` (`blocked`), `extra-install-dirs`, `pre-command` |
+| [setup-playwright](../.github/actions/setup-playwright/action.yml) | `L4: E2E` | `actions/cache` `v6.1.0` + `ldd`-aware OS deps | `working-directory` (`.`), `package-manager` (`bun`), `browsers` (`chromium`), `install-deps` (`auto`), `cache` (`true`) |
+| [z1-gate](../.github/actions/z1-gate/action.yml) | `Z1: Gate` | Checkout-free Python 3 | `needs-json` (required), `expected-sha` (required), `required-jobs` (required), `skipped-jobs`, `no-sha-jobs`, `allow-extra-needs` (`false`), `title` (`Z1: Gate`) |
+
+Behavioral notes for the thin actions:
+
+- `bun-check`, `bun-lint-fmt`, `bun-test`, and `bun-compile` set up Bun directly without Node.js and enforce repo-relative path/symlink guards and frozen lockfiles (`install-policy: blocked | trusted | project`).
+- `bun-lint-fmt` skips dependency installation by default (`install-deps: false`), auto-installing only when `type-aware: true` or `type-aware-rules` is non-empty (`type-aware-rules` runs an isolated temp `.oxlintrc.json` with all categories disabled so high-signal rules can be enforced without `no-unsafe-*` noise).
+- `bun-test` runs `lcov_gate.ts` to enforce aggregate `LF/LH` and `FNF/FNH` thresholds, optional fail-closed `BRF/BRH` branch coverage, and unimported-file detection (`source-globs` minus `exclude-globs`), writing a Markdown table to `$GITHUB_STEP_SUMMARY`.
+- `bun-compile` rejects cross-compilation targets when `aot: true`, defaults `autoload-dotenv` and `autoload-bunfig` to `false`, ad-hoc codesigns on macOS, and runs a post-build smoke check unless `smoke-args` is empty.
+- `lint-workflows` runs `actionlint -shellcheck= -pyflakes=` without `yamllint` or `setup-js` and verifies that every external `uses:` reference (ignoring `./...`) pins a full 40-hex commit SHA.
+- `scan-secrets` installs only `gitleaks` and runs `gitleaks dir . --no-banner --redact --log-level error`. `scan-dependencies` installs only `osv-scanner`, checks every listed lockfile exists, and runs a single batched `osv-scanner scan`.
+- `setup-playwright` normalizes `PLAYWRIGHT_BROWSERS_PATH` (`~/.cache/ms-playwright` when unset), caches browsers by OS, resolved Playwright version, and sorted browser key, and controls Linux OS shared-library installation via `install-deps`: `auto` (default; `true` is treated as `auto`) installs browsers without `--with-deps` on cache miss and runs `ldd` across cached/installed browser binaries, skipping `apt-get install-deps` when all shared libraries exist on the runner and falling back to `install-deps` if any library is missing or no browser binaries are found; `force` always runs single-pass `install --with-deps` / `install-deps`; `false` skips OS dependencies.
+- `z1-gate` requires no `actions/checkout`, checks required/skipped jobs and matching `tested-sha` outputs, rejects undeclared `needs` by default, and writes a Markdown status table to `$GITHUB_STEP_SUMMARY`.
+
+### Reusable workflows
 
 | Workflow | Use it for |
 | --- | --- |
-| [quality.yml](../.github/workflows/quality.yml) | Bun, npm or pnpm System0 slot gate: S1–S3, G1/G2, B1, L1–L4, P1, Z1 (definitions in the [System0 quality skill](https://github.com/nocoo/workflow/blob/main/agents/skills/system0-quality/SKILL.md); wiring in [slots.md](slots.md)) |
+| [deploy-worker.yml](../.github/workflows/deploy-worker.yml) | Same-run `D1`–`D5` Worker delivery reusing `B1` artifacts, D1 migrations, locked Wrangler/`cf`, optional rollback, and mandatory verify |
+| [deploy-docker.yml](../.github/workflows/deploy-docker.yml) | Same-run `D1`–`D5` Docker delivery sharing CI `P1` BuildKit cache scope and deploying `@sha256` digests over Tailscale SSH or GHCR push-only |
+| [deploy-pages.yml](../.github/workflows/deploy-pages.yml) | Same-run `D1`–`D5` GitHub Pages delivery reusing `B1` artifacts and verifying live HTTP 200 |
 | [test-job.yml](../.github/workflows/test-job.yml) | One command with shared setup, a caller-owned runner matrix, Python or Node without JS dependencies, and optional browser/report support |
 | [security.yml](../.github/workflows/security.yml) | Multiple lockfiles, directory or full-history secret scanning, or an existing project security gate |
 | [workflow-lint.yml](../.github/workflows/workflow-lint.yml) | Actionlint, immutable base-ci references, optional required release template and yamllint |
-| [deploy-worker.yml](../.github/workflows/deploy-worker.yml) | Same-run `D1`–`D5` Worker delivery reusing `B1` artifacts, D1 migrations, locked Wrangler/`cf`, and mandatory verify |
-| [deploy-docker.yml](../.github/workflows/deploy-docker.yml) | Same-run `D1`–`D5` Docker delivery sharing CI `P1` BuildKit cache scope and deploying `@sha256` digests over SSH or GHCR push-only |
-| [deploy-pages.yml](../.github/workflows/deploy-pages.yml) | Same-run `D1`–`D5` GitHub Pages delivery reusing `B1` artifacts and verifying live HTTP 200 |
+| [quality.yml](../.github/workflows/quality.yml) | **Legacy** reusable wrapper for Bun/npm/pnpm slots (`S1`–`Z1`; wiring in [slots.md](slots.md)). Kept for pinned refs; new repos use native `quality-slots.yml` + thin actions |
 
-The workflow files define the complete input and output contracts. `bun-quality.yml` is the older string-switch interface; new migrations use `quality.yml`. Historical behavior remains available through immutable commits and the `v2026.1`–`v2026.6` tags. The old moving `v2026` alias is not an upgrade policy.
+`bun-quality.yml` is the older string-switch legacy wrapper; keep existing pinned callers working, and use native `quality-slots.yml` + thin composite actions for all new work. Historical behavior remains available through immutable commits and tags. The old moving `v2026` alias is not an upgrade policy.
 
-Checks are named after [System0 slots](slots.md) (`S1` … `L4`, `P1`, `Z1`). Every slot of `quality.yml` is a top-level job, so each slot renders exactly one check named `<ID>: <Canonical Name>` (for example `quality / G1: Secrets`). `bun-quality.yml` keeps its legacy job names.
+Checks are named after [quality slots](slots.md) (`S1` … `L4`, `P1`, `Z1`). Each slot is a top-level job named `<ID>: <Canonical Name>`, called from job key `quality` in `pipeline.yml`, so branch protection only requires **`quality / Z1: Gate`**.
 
-## JavaScript CI
+## Native `quality-slots.yml` (recommended)
+
+```yaml
+name: Quality Slots
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  s1-types:
+    name: "S1: Types"
+    runs-on: ubuntu-latest
+    outputs:
+      tested-sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: nocoo/base-ci/.github/actions/bun-check@BASE_CI_SHA
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  s2-lint:
+    name: "S2: Lint"
+    runs-on: ubuntu-latest
+    outputs:
+      tested-sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: nocoo/base-ci/.github/actions/bun-lint-fmt@BASE_CI_SHA
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  s3-workflow:
+    name: "S3: Workflow"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: nocoo/base-ci/.github/actions/lint-workflows@BASE_CI_SHA
+
+  g1-secrets:
+    name: "G1: Secrets"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: nocoo/base-ci/.github/actions/scan-secrets@BASE_CI_SHA
+
+  g2-dependencies:
+    name: "G2: Dependencies"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: nocoo/base-ci/.github/actions/scan-dependencies@BASE_CI_SHA
+        with:
+          lockfiles: bun.lock
+
+  l1-unit:
+    name: "L1: Unit"
+    runs-on: ubuntu-latest
+    outputs:
+      tested-sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: nocoo/base-ci/.github/actions/bun-test@BASE_CI_SHA
+      - id: sha
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  z1-gate:
+    name: "Z1: Gate"
+    needs: [s1-types, s2-lint, s3-workflow, g1-secrets, g2-dependencies, l1-unit]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: nocoo/base-ci/.github/actions/z1-gate@BASE_CI_SHA
+        with:
+          needs-json: ${{ toJSON(needs) }}
+          expected-sha: ${{ github.sha }}
+          required-jobs: >-
+            s1-types=S1: Types,s2-lint=S2: Lint,s3-workflow=S3: Workflow,
+            g1-secrets=G1: Secrets,g2-dependencies=G2: Dependencies,l1-unit=L1: Unit
+          no-sha-jobs: s3-workflow,g1-secrets,g2-dependencies
+```
+
+## Legacy reusable wrapper (`quality.yml`)
 
 ```yaml
 name: CI
@@ -188,21 +314,7 @@ The shared scanner installs Gitleaks 8.30.1 and OSV Scanner 2.5.1 from versioned
 
 `scan-history: true` fetches and scans the full Git history. The default scans the checked out directory. Projects with stronger or specialized security gates can run them through `security-command`, with the built-in scans switched off explicitly and their original Git range, configuration and reports preserved.
 
-Inside `quality.yml` the security gate runs as two jobs: `G1: Secret Scan` (gitleaks) and `G2: Dependency Vulnerabilities` (OSV). The legacy `security: true` input still enables both. A custom `security-command` runs once, in the G1 job, and the G2 job only scans lockfiles. The split costs one extra runner job; both jobs install the scanners.
-
-### Thin composite actions (`S3`, `G1`, `G2`, `L4`, `Z1`)
-
-Repositories with custom or native slot workflows (such as macOS or non-JS repos that cannot use `quality.yml` directly) can compose the thin composite actions individually, pinned to the full 40-character provider SHA:
-
-| Action | Slot | Pinned tool | Inputs |
-| --- | --- | --- | --- |
-| [lint-workflows](../.github/actions/lint-workflows/action.yml) | `S3: Workflow` | `actionlint` `1.7.12` | `files` (default `''`), `required-reusable-workflow` (default `''`) |
-| [scan-secrets](../.github/actions/scan-secrets/action.yml) | `G1: Secrets` | `gitleaks` `8.30.1` | `working-directory` (`.`), `config` (auto-detects `.gitleaks.toml`), `ignore-path` (auto-detects `.gitleaksignore`) |
-| [scan-dependencies](../.github/actions/scan-dependencies/action.yml) | `G2: Dependencies` | `osv-scanner` `2.5.1` | `lockfiles` (required, comma/newline-separated), `working-directory` (`.`), `config` (auto-detects `osv-scanner.toml`) |
-| [setup-playwright](../.github/actions/setup-playwright/action.yml) | `L4: E2E` | `actions/cache` `v6.1.0` | `working-directory` (`.`), `package-manager` (`bun`), `browsers` (`chromium`), `install-deps` (`auto`), `cache` (`true`) |
-| [z1-gate](../.github/actions/z1-gate/action.yml) | `Z1: Gate` | Checkout-free Python 3 | `needs-json` (required), `expected-sha` (required), `required-jobs` (required), `skipped-jobs`, `no-sha-jobs`, `allow-extra-needs` (`false`), `title` (`Z1: Gate`) |
-
-`lint-workflows` runs `actionlint -shellcheck= -pyflakes=` without `yamllint` or `setup-js` and verifies that every external `uses:` reference (ignoring `./...`) pins a full 40-hex commit SHA. `scan-secrets` installs only `gitleaks` and runs `gitleaks dir . --no-banner --redact --log-level error`. `scan-dependencies` installs only `osv-scanner`, checks every listed lockfile exists, and runs a single batched `osv-scanner scan`. `setup-playwright` normalizes `PLAYWRIGHT_BROWSERS_PATH` (`~/.cache/ms-playwright` when unset), caches browsers by OS, resolved Playwright version, and sorted browser key, and controls Linux OS shared-library installation via `install-deps`: `auto` (default; `true` is treated as `auto`) installs browsers without `--with-deps` on cache miss and runs `ldd` across cached/installed browser binaries, skipping `apt-get install-deps` when all shared libraries exist on the runner and falling back to `install-deps` if any library is missing or no browser binaries are found; `force` always runs single-pass `install --with-deps` / `install-deps`; `false` skips OS dependencies. `z1-gate` requires no `actions/checkout`, checks required/skipped jobs and matching `tested-sha` outputs, rejects undeclared `needs` by default, and writes a Markdown status table to `$GITHUB_STEP_SUMMARY`.
+Inside the legacy `quality.yml` wrapper the security gate runs as two jobs: `G1: Secret Scan` (gitleaks) and `G2: Dependency Vulnerabilities` (OSV). The legacy `security: true` input still enables both. A custom `security-command` runs once, in the G1 job, and the G2 job only scans lockfiles. Native `quality-slots.yml` consumers should call `scan-secrets` and `scan-dependencies` directly (see [Thin composite actions](#thin-composite-actions-recommended-for-quality-slotsyml)).
 
 ## Unified `pipeline.yml` (`D1`–`D5`, same-run quality-gated)
 
@@ -258,7 +370,7 @@ Use `deploy-pages.yml` on `main` push (no tag/release gate) with `artifact-name`
 
 ## Verification and upgrades
 
-Four workflows enforce the provider: syntax and installation policy, real quality/test/scanner fixtures, SSH action behavior, and release-source/manifest contracts. The self-tests cover both slot paths: the legacy boolean-derived path and the strict `slot-status` path. Fixtures include Linux/macOS, Python, npm, pnpm, an older supported Bun and the current Bun. Release source validation has also been exercised against real consumer CI runs. Production end-to-end evidence comes from consumer Release runs.
+Four workflows enforce the provider: syntax, helper lint/typecheck (`bun lint`, `bun check -p .github/tsconfig.helpers.json`, `node --check`, `py_compile`, `ruff`, and `bun test ./.github/actions/bun-test/lcov_gate.test.ts`), and installation policy (`self-test.yml`); real quality/thin-action/test/scanner fixtures (`self-test-quality.yml`); SSH action behavior (`self-test-ssh-deploy.yml`); and release/manifest contracts (`self-test-release.yml`). The self-tests cover the thin composite actions as well as both legacy `quality.yml` slot paths (boolean-derived and strict `slot-status`). Fixtures include Linux/macOS, Python, npm, pnpm, an older supported Bun and the current Bun. Production end-to-end evidence comes from consumer Pipeline runs.
 
 The SSH self-test drives the runner's own sshd. OpenSSH ≥ 9.8 enables `PerSourcePenalties` by default, so the test writes `/etc/ssh/sshd_config.d/99-self-test.conf` with `PerSourcePenalties no` and `MaxStartups 100:30:100` (validated with `sshd -t`, confirmed with `sshd -T`, with fallbacks for daemons that lack the option) and then re-probes the daemon with repeated host-key scans before running the cases. Without it, `ssh-keyscan` penalizes the runner's own source address and sshd drops the later connections.
 

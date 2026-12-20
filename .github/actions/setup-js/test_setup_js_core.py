@@ -1,17 +1,19 @@
+import json
 import os
 import tempfile
 import unittest
-import json
+
 from setup_js_core import (
     clean_version,
-    validate_exact_version,
-    resolve_runtimes,
-    normalize_and_validate_dir,
     collect_install_dirs,
     compute_pnpm_lock_hash,
-    validate_trusted_policy,
     get_install_command,
+    normalize_and_validate_dir,
+    resolve_runtimes,
+    validate_exact_version,
+    validate_trusted_policy,
 )
+
 
 class TestSetupJsCore(unittest.TestCase):
     def test_clean_version(self):
@@ -51,6 +53,7 @@ class TestSetupJsCore(unittest.TestCase):
             runtime, node, mgr = resolve_runtimes(tmpdir, "bun", "1.3.11", "")
             self.assertEqual(runtime, "1.3.11")
             self.assertEqual(node, "22.14.0")
+            self.assertEqual(mgr, "bun")
 
     def test_resolve_runtimes_bun_default(self):
         with tempfile.TemporaryDirectory() as tmpdir:

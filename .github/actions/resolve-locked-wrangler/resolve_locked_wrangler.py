@@ -5,16 +5,16 @@ import json
 import os
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable, Dict, Optional
 
 EXACT = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[.-][A-Za-z0-9.-]+)?$")
 
-LOCK_READERS: Dict[str, Callable[[Path], Optional[str]]] = {}
+LOCK_READERS: dict[str, Callable[[Path], str | None]] = {}
 
 
 def _reader(name: str):
-    def decorator(fn: Callable[[Path], Optional[str]]):
+    def decorator(fn: Callable[[Path], str | None]):
         LOCK_READERS[name] = fn
         return fn
 
@@ -22,7 +22,7 @@ def _reader(name: str):
 
 
 @_reader("bun.lock")
-def read_bun_lock(path: Path) -> Optional[str]:
+def read_bun_lock(path: Path) -> str | None:
     if not path.is_file():
         return None
     text = path.read_text(encoding="utf-8")
@@ -38,7 +38,7 @@ def read_bun_lock(path: Path) -> Optional[str]:
 
 
 @_reader("package-lock.json")
-def read_package_lock(path: Path) -> Optional[str]:
+def read_package_lock(path: Path) -> str | None:
     if not path.is_file():
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -53,7 +53,7 @@ def read_package_lock(path: Path) -> Optional[str]:
 
 
 @_reader("pnpm-lock.yaml")
-def read_pnpm_lock(path: Path) -> Optional[str]:
+def read_pnpm_lock(path: Path) -> str | None:
     if not path.is_file():
         return None
     text = path.read_text(encoding="utf-8")
@@ -70,7 +70,7 @@ def read_pnpm_lock(path: Path) -> Optional[str]:
 
 
 @_reader("yarn.lock")
-def read_yarn_lock(path: Path) -> Optional[str]:
+def read_yarn_lock(path: Path) -> str | None:
     if not path.is_file():
         return None
     text = path.read_text(encoding="utf-8")
@@ -90,7 +90,7 @@ def read_yarn_lock(path: Path) -> Optional[str]:
 
 
 def resolve_wrangler_version(workdir: Path) -> str:
-    found: Dict[str, str] = {}
+    found: dict[str, str] = {}
     for name, reader in LOCK_READERS.items():
         try:
             version = reader(workdir / name)
@@ -123,9 +123,9 @@ def main() -> None:
     workdir = (workspace / raw).resolve()
     try:
         workdir.relative_to(workspace)
-    except ValueError:
+    except ValueError as exc:
         print("::error::working-directory must stay inside the repository", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from exc
     version = resolve_wrangler_version(workdir)
     print(f"Locked wrangler {version}")
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:

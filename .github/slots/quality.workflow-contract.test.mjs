@@ -6,9 +6,6 @@ import { test } from 'node:test';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const quality = readFileSync(join(root, '.github/workflows/quality.yml'), 'utf8');
-const security = readFileSync(join(root, '.github/workflows/security.yml'), 'utf8');
-const workflowLint = readFileSync(join(root, '.github/workflows/workflow-lint.yml'), 'utf8');
-const testJob = readFileSync(join(root, '.github/workflows/test-job.yml'), 'utf8');
 const bunQuality = readFileSync(join(root, '.github/workflows/bun-quality.yml'), 'utf8');
 
 const CANONICAL_JOBS = {

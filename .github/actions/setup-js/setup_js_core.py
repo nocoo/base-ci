@@ -1,19 +1,20 @@
-#!/usr/bin/env python3
 """
 setup_js_core.py - Helper logic for setup-js composite action.
 Handles runtime version resolution, install policy verification,
 lockfile checking, path traversal validation, and install command construction.
 """
 
+from __future__ import annotations
+
 import hashlib
-import os
-import sys
 import json
+import os
 import re
 import subprocess
-from typing import List, Dict, Optional, Tuple
+import sys
 
-def clean_version(v: Optional[str]) -> str:
+
+def clean_version(v: str | None) -> str:
     if not v:
         return ""
     v = v.strip().removeprefix("v")
@@ -26,13 +27,13 @@ def validate_exact_version(kind: str, v: str) -> None:
 def read_file(path: str) -> str:
     try:
         if os.path.isfile(path):
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 return f.read().strip()
-    except Exception:
+    except (OSError, ValueError):
         pass
     return ""
 
-def resolve_runtimes(workdir: str, pkg_mgr: str, req_runtime: str, req_node: str) -> Tuple[str, str, str]:
+def resolve_runtimes(workdir: str, pkg_mgr: str, req_runtime: str, req_node: str) -> tuple[str, str, str]:
     """
     Returns (effective_runtime_version, effective_node_version, resolved_pkg_mgr).
     """
@@ -54,7 +55,7 @@ def resolve_runtimes(workdir: str, pkg_mgr: str, req_runtime: str, req_node: str
                     pm_name = pm_name.strip().lower()
                     pm_version = clean_version(pm_version)
                     break
-            except Exception:
+            except (AttributeError, TypeError, ValueError):
                 pass
 
     # 2. Resolve Node version
@@ -116,14 +117,14 @@ def normalize_and_validate_dir(raw: str, repo_root: str) -> str:
         if common != repo_real:
             raise ValueError(f"Symlink escapes repository root: '{trimmed}' -> '{candidate_real}'")
     except ValueError as e:
-        raise ValueError(f"Symlink or path traversal invalid: '{trimmed}' ({e})")
+        raise ValueError(f"Symlink or path traversal invalid: '{trimmed}' ({e})") from e
 
     norm = os.path.normpath(trimmed)
     if norm in ("", "."):
         return "."
     return norm
 
-def collect_install_dirs(workdir: str, extra_input: str, repo_root: str = ".") -> List[str]:
+def collect_install_dirs(workdir: str, extra_input: str, repo_root: str = ".") -> list[str]:
     dirs = []
     d0 = normalize_and_validate_dir(workdir, repo_root)
     if d0:
@@ -157,7 +158,7 @@ def compute_pnpm_lock_hash(workdir: str, extra_input: str, repo_root: str = ".")
             hasher.update(b"\0")
     return hasher.hexdigest() if found else "none"
 
-def validate_trusted_policy(dir_path: str, pkg_mgr: str) -> List[str]:
+def validate_trusted_policy(dir_path: str, pkg_mgr: str) -> list[str]:
     """
     Validates trustedDependencies for Bun.
     Npm and pnpm do not support trustedDependencies; in 'trusted' policy they must be rejected.
@@ -173,7 +174,7 @@ def validate_trusted_policy(dir_path: str, pkg_mgr: str) -> List[str]:
     if not os.path.isfile(pkg_json):
         raise ValueError(f"Missing package.json in '{dir_path}' for trusted policy validation.")
 
-    with open(pkg_json, "r", encoding="utf-8") as f:
+    with open(pkg_json, encoding="utf-8") as f:
         data = json.load(f)
 
     trusted = data.get("trustedDependencies")
@@ -189,7 +190,7 @@ def validate_trusted_policy(dir_path: str, pkg_mgr: str) -> List[str]:
             raise ValueError(f"Invalid item in trustedDependencies in '{dir_path}': {item!r}")
     return trusted
 
-def get_install_command(dir_path: str, pkg_mgr: str, policy: str) -> List[str]:
+def get_install_command(dir_path: str, pkg_mgr: str, policy: str) -> list[str]:
     if policy not in ("blocked", "trusted", "project"):
         raise ValueError(f"Invalid install-policy '{policy}'. Must be blocked, trusted, or project.")
 
@@ -266,7 +267,7 @@ def main():
                 raise ValueError(f"{pkg_mgr} in '{d}' selected {actual}, expected {expected}")
             cmd_str = " ".join(cmd)
             print(f"::group::Install in '{d}' ({cmd_str})")
-            res = subprocess.run(cmd, cwd=d)
+            res = subprocess.run(cmd, cwd=d, check=False)
             if res.returncode != 0:
                 sys.exit(res.returncode)
             print("::endgroup::")

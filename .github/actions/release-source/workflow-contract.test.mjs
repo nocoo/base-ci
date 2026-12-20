@@ -59,7 +59,7 @@ function step(name) {
   assert.ok(block, `Missing step: ${name}`);
   const run = block.split('        run: ')[1];
   assert.ok(run, `Missing run: ${name}`);
-  return run.startsWith('|\n') ? run.slice(2).replace(/^          /gm, '') : run.trim();
+  return run.startsWith('|\n') ? run.slice(2).replace(/^ {10}/gm, '') : run.trim();
 }
 
 function fixture(t, overrides = {}) {

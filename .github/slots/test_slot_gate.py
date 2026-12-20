@@ -127,12 +127,12 @@ class SlotGateTest(unittest.TestCase):
         self.assertIn(f"tested-sha={SHA}", output)
 
     def test_legacy_mode_rejects_a_failed_enabled_slot(self):
-        states = slot_states(**{"G2": (True, "failure", "")})
+        states = slot_states(G2=(True, "failure", ""))
         result, _, _ = run_gate("", states)
         self.assert_rejected(result, "Required slot G2")
 
     def test_legacy_mode_rejects_a_disabled_slot_that_ran(self):
-        states = slot_states(**{"L4": (False, "success", SHA)})
+        states = slot_states(L4=(False, "success", SHA))
         result, _, _ = run_gate("", states)
         self.assert_rejected(result, "Disabled slot L4")
 
@@ -169,7 +169,7 @@ class SlotGateTest(unittest.TestCase):
         self.assert_rejected(result, "declared impl but its job or step is not enabled")
 
     def test_strict_mode_rejects_na_for_an_enabled_slot(self):
-        states = slot_states(**{"L4": (True, "success", SHA)})
+        states = slot_states(L4=(True, "success", SHA))
         payload = json.dumps(declaration({"L4": {"status": "na", "reason": "no browser"}}))
         result, _, _ = run_gate(payload, states)
         self.assert_rejected(result, "declared na but its job or step is enabled")
